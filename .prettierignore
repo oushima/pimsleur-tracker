@@ -1,0 +1,11 @@
+dist
+reports
+playwright-report
+test-results
+.claude
+.hallmark
+.vscode
+assets
+package-lock.json
+# Keep HTML void elements in the form recommended by Nu.
+index.html

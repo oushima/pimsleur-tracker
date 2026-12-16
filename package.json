@@ -1,0 +1,47 @@
+{
+  "name": "pimsleur-tracker",
+  "description": "Score spoken answers during Pimsleur lessons and review missed prompts.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "dev:lan": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "format": "prettier --write .",
+    "lint": "eslint . --max-warnings 0",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "test:browser": "playwright test",
+    "check": "prettier --check . && npm run lint && npm run typecheck && npm test && npm run build && npm run test:browser && node tests/validate.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/outfit": "^5.3.1",
+    "@lucide/vue": "^1.93.0",
+    "vue": "^3.5.47"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vue/eslint-config-typescript": "^14.9.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-vue": "^10.13.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.4",
+    "vnu-jar": "^26.12.12",
+    "vue-tsc": "^3.4.2"
+  },
+  "allowScripts": {
+    "vnu-jar": false,
+    "fsevents": false
+  }
+}

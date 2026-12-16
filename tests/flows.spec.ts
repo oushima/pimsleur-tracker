@@ -1,0 +1,247 @@
+import { test as base, expect, type Page } from '@playwright/test'
+import { writeFile } from 'node:fs/promises'
+import { AxeBuilder } from '@axe-core/playwright'
+import { keys } from '../src/storage.ts'
+import { messages } from '../src/messages.ts'
+
+const test = base.extend<{ quiet: void }>({
+  quiet: [
+    async ({ page }, use) => {
+      const issues: string[] = []
+      page.on('console', (message) => {
+        if (['warning', 'error'].includes(message.type())) issues.push(message.text())
+      })
+      page.on('pageerror', (error) => issues.push(error.message))
+      page.on('requestfailed', (request) =>
+        issues.push(request.url() + ' ' + request.failure()?.errorText),
+      )
+      page.on('response', (response) => {
+        if (response.status() >= 400) issues.push(response.status() + ' ' + response.url())
+      })
+      await use()
+      expect(issues).toEqual([])
+    },
+    { auto: true },
+  ],
+})
+
+async function capture(page: Page, name: string) {
+  if (test.info().project.name !== 'chromium') return
+  await writeFile(test.info().outputPath(name + '.html'), await page.content())
+}
+async function accessible(page: Page) {
+  const result = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze()
+  expect(
+    result.violations.map((v) => [v.id, v.nodes.map((n) => [n.target, n.failureSummary])]),
+  ).toEqual([])
+}
+
+async function fit(page: Page, width: number, height: number) {
+  const result = await page.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+    overflow: [...document.querySelectorAll('button,h1,h2,.dial,.brand,.panel,main,.timer,.tools')]
+      .filter((e) => {
+        const rect = e.getBoundingClientRect()
+        return (
+          rect.width &&
+          (rect.left < -1 || rect.right > innerWidth + 1 || e.scrollWidth > e.clientWidth + 2)
+        )
+      })
+      .map((e) => [e.className, e.textContent]),
+  }))
+  expect(result).toEqual({ width, height, overflow: [] })
+}
+
+for (const [width, height, locale] of [
+  [390, 844, 'ja'],
+  [820, 1000, 'nl'],
+  [1366, 860, 'en-US'],
+] as const) {
+  test.describe(locale, () => {
+    test.use({ viewport: { width, height }, locale, hasTouch: width < 1000 })
+    test('lesson, filter, undo, resume, finish and switch languages', async ({ page }) => {
+      const t = messages[locale]
+      const button = (name: string) => page.getByRole('button', { name, exact: true })
+      const key = page.getByRole('button', { name: new RegExp('^' + t.correct) })
+      const missed = page.getByRole('button', { name: new RegExp('^' + t.missed) })
+      const rows = page.locator('.answer')
+      await page.goto('./')
+      await expect(page.locator('html')).toHaveAttribute('lang', locale)
+      await expect(page.getByText(t.empty)).toBeVisible()
+      await expect(page.locator('.finish')).toBeDisabled()
+      await fit(page, width, height)
+      await capture(page, 'empty')
+      if (width < 1000) await key.tap()
+      else await key.click()
+      await expect(rows).toHaveCount(1)
+      await expect(page.locator('#accuracy')).toHaveText('100%')
+      await missed.click()
+      await expect(rows).toHaveCount(2)
+      await button(t.pause).click()
+      await expect(button(t.resume)).toBeVisible()
+      await page.getByLabel(t.filter).selectOption('missed')
+      await expect(rows).toHaveCount(1)
+      await expect(rows).toContainText(t.missed)
+      await button(t.undo).click()
+      await page.getByLabel(t.filter).selectOption('missed')
+      await expect(page.getByText(t.noMatch)).toBeVisible()
+      await button(t.reset).click()
+      await missed.click()
+      await expect(rows).toHaveCount(2)
+      await page.reload()
+      await expect(rows).toHaveCount(2)
+      await expect(page.locator('#accuracy')).toHaveText('50%')
+      await fit(page, width, height)
+      await capture(page, 'active')
+      await page.locator('.finish').click()
+      await expect(page.getByText(t.practice)).toBeVisible()
+      await page.keyboard.press('2')
+      await page.keyboard.press('Escape')
+      await expect(rows).toHaveCount(2)
+      await page.locator('.finish').click()
+      await capture(page, 'summary')
+      await button(t.done).click()
+      await page.reload()
+      await expect(rows).toHaveCount(0)
+      await button(t.history).click()
+      await page.locator('summary').click()
+      await expect(page.getByRole('dialog')).toContainText('50%')
+      await capture(page, 'history')
+      await button(t.clear).click()
+      await button(t.clear).click()
+      await expect(page.getByText(t.historyEmpty)).toBeVisible()
+      await button(t.close).click()
+      for (const language of ['ja', 'nl', 'en-US', 'auto'] as const) {
+        await page.locator('header select').selectOption(language)
+        const selected = language === 'auto' ? locale : language
+        await expect(page.locator('h1')).toHaveText(messages[selected].current)
+        await page.reload()
+        await expect(page.locator('html')).toHaveAttribute('lang', selected)
+        await expect(page.locator('header select')).toHaveValue(language)
+      }
+    })
+  })
+}
+
+test('legacy scores, cooldown, keyboard choices, settings and paging', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'actionStack',
+      JSON.stringify(['wrong', ...Array(8).fill('correct'), 'wrong']),
+    )
+    localStorage.setItem('correctCount', '8')
+    localStorage.setItem('wrongCount', '1')
+    localStorage.setItem('isDarkMode', 'true')
+  })
+  await page.goto('./')
+  const counter = page.locator('.counter')
+  await expect(counter).toHaveText('9')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'night')
+  await page.getByText('Older').click()
+  await expect(page.locator('.answer')).toHaveCount(1)
+  await page.keyboard.press('g')
+  await page.keyboard.press('g')
+  await page.keyboard.press('b')
+  await expect(counter).toHaveText('11')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByLabel('Dark mode').uncheck()
+  const sound = page.getByRole('checkbox', { name: 'Sound effects' })
+  await sound.check()
+  const volume = page.getByRole('spinbutton')
+  await volume.fill('99')
+  await volume.press('ArrowLeft')
+  await volume.press('Tab')
+  await expect(page.getByRole('slider')).toHaveValue('99')
+  await sound.uncheck()
+  await page.getByRole('checkbox', { name: 'Lock scrolling' }).check()
+  await capture(page, 'settings')
+  await page.getByRole('dialog').getByText('Keyboard shortcuts').click()
+  await page.getByRole('button', { name: 'G', exact: true }).click()
+  await capture(page, 'keys')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/locked/)
+  await page.keyboard.press('g')
+  await expect(counter).toHaveText('11')
+  await page.keyboard.press('2')
+  await expect(counter).toHaveText('12')
+  await page.getByRole('button', { name: 'How to use' }).click()
+  await capture(page, 'guide')
+})
+
+test('blocked storage keeps the lesson usable', async ({ page }) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(window, 'localStorage', {
+      get: () => {
+        throw new DOMException('Denied', 'SecurityError')
+      },
+    }),
+  )
+  await page.goto('./')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.answer')).toHaveCount(1)
+  await capture(page, 'storage')
+})
+
+test('keyboard, accessible colors, reduced motion and narrow layouts', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('./')
+  await accessible(page)
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'History' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.answer')).toHaveCount(1)
+  await expect(page.locator('.answer')).toHaveCSS('animation-name', 'none')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByLabel('Dark mode').check()
+  await accessible(page)
+  await page.keyboard.press('Escape')
+  await accessible(page)
+  for (const width of [320, 375, 768, 1024, 1920]) {
+    await page.setViewportSize({ width, height: 800 })
+    for (const value of ['nl', 'en-US', 'ja']) {
+      await page.locator('header select').selectOption(value)
+      await fit(page, width, 800)
+    }
+  }
+})
+
+test('above goal, exact goal and a malformed save never overwrite prior data', async ({ page }) => {
+  await page.addInitScript((key) => localStorage.setItem(key, 'broken'), keys.progress)
+  await page.goto('./')
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.clock.install()
+  await page.keyboard.press('b')
+  for (let i = 0; i < 4; i++) {
+    await page.clock.fastForward(1100)
+    await page.keyboard.press('g')
+  }
+  await expect(page.locator('#accuracy')).toHaveText('80%')
+  await page.locator('.finish').click()
+  await expect(page.getByText(messages['en-US'].met)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.clock.fastForward(1100)
+  await page.keyboard.press('g')
+  await expect(page.locator('#accuracy')).toHaveText('83.3%')
+  expect(await page.evaluate((key) => localStorage.getItem(key), keys.progress)).toBe('broken')
+})
+
+test('scroll lock keeps marking and unlocking in reach on a small phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('./')
+  await page.locator('.utilities').getByRole('button', { name: 'Lock scrolling' }).click()
+  const unlock = page.locator('.board').getByRole('button', { name: 'Lock scrolling' })
+  await expect(unlock).toBeInViewport()
+  await expect(page.locator('.score-key.correct')).toBeInViewport()
+  await page.locator('.score-key.correct').click()
+  await unlock.click()
+  await expect(page.locator('html')).not.toHaveClass(/locked/)
+  await expect(page.locator('.answer')).toHaveCount(1)
+})
