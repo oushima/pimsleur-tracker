@@ -1,6 +1,6 @@
 # Pimsleur Tracker
 
-[Open the tracker](https://oushima.github.io/pimsleur-tracker/?v=2) in your browser. Choose English, Japanese or Dutch. Play the audio separately. Press **1** for a miss or **2** for a correct answer. Aim for **80%**.
+[Open the tracker](https://oushima.github.io/pimsleur-tracker/) in your browser. Choose English, Japanese or Dutch. Play the audio separately. Press **1** for a miss or **2** for a correct answer. Aim for **80%**.
 
 ![Four correct answers and one miss at 01:46](design/lesson.png)
 

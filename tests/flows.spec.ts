@@ -1,6 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { AxeBuilder } from '@axe-core/playwright'
+import { languages } from '../src/locale.ts'
 import { keys } from '../src/storage.ts'
 import { messages } from '../src/messages.ts'
 
@@ -36,6 +37,13 @@ async function accessible(page: Page) {
   expect(
     result.violations.map((v) => [v.id, v.nodes.map((n) => [n.target, n.failureSummary])]),
   ).toEqual([])
+}
+
+async function pick(page: Page, region: 'header' | '.log', name: string) {
+  await page.locator(region).getByRole('combobox').click()
+  const option = page.getByRole('option', { name, exact: true })
+  await option.click({ timeout: 3500 })
+  await expect(page.getByRole('listbox')).toHaveCount(0)
 }
 
 async function fit(page: Page, width: number, height: number) {
@@ -82,11 +90,11 @@ for (const [width, height, locale] of [
       await expect(rows).toHaveCount(2)
       await button(t.pause).click()
       await expect(button(t.resume)).toBeVisible()
-      await page.getByLabel(t.filter).selectOption('missed')
+      await pick(page, '.log', t.missed)
       await expect(rows).toHaveCount(1)
       await expect(rows).toContainText(t.missed)
       await button(t.undo).click()
-      await page.getByLabel(t.filter).selectOption('missed')
+      await pick(page, '.log', t.missed)
       await expect(page.getByText(t.noMatch)).toBeVisible()
       await button(t.reset).click()
       await missed.click()
@@ -115,12 +123,20 @@ for (const [width, height, locale] of [
       await expect(page.getByText(t.historyEmpty)).toBeVisible()
       await button(t.close).click()
       for (const language of ['ja', 'nl', 'en-US', 'auto'] as const) {
-        await page.locator('header select').selectOption(language)
+        await pick(
+          page,
+          'header',
+          language === 'auto' ? messages['en-US'].auto : languages[language],
+        )
         const selected = language === 'auto' ? locale : language
         await expect(page.locator('h1')).toHaveText(messages[selected].current)
         await page.reload()
         await expect(page.locator('html')).toHaveAttribute('lang', selected)
-        await expect(page.locator('header select')).toHaveValue(language)
+        await page.locator('header').getByRole('combobox').click()
+        await expect(page.getByRole('option', { selected: true })).toHaveText(
+          language === 'auto' ? t.auto : languages[language],
+        )
+        await page.keyboard.press('Escape')
       }
     })
   })
@@ -206,8 +222,8 @@ test('keyboard, accessible colors, reduced motion and narrow layouts', async ({ 
   await accessible(page)
   for (const width of [320, 375, 768, 1024, 1920]) {
     await page.setViewportSize({ width, height: 800 })
-    for (const value of ['nl', 'en-US', 'ja']) {
-      await page.locator('header select').selectOption(value)
+    for (const value of ['nl', 'en-US', 'ja'] as const) {
+      await pick(page, 'header', languages[value])
       await fit(page, width, 800)
     }
   }
@@ -250,7 +266,7 @@ test('both sound cues work without network access after loading the tracker', as
   page,
   context,
 }) => {
-  await page.goto('./?v=2')
+  await page.goto('./')
   await expect(page.getByRole('heading', { name: 'Current lesson' })).toBeVisible()
   await page.getByRole('button', { name: 'Settings' }).click()
   await page.getByRole('checkbox', { name: 'Sound effects' }).check()
@@ -270,4 +286,102 @@ test('both sound cues work without network access after loading the tracker', as
   await expect(page.getByRole('dialog')).toContainText('50%')
   await expect(page.getByRole('alert')).toHaveCount(0)
   expect(remoteMedia).toEqual([])
+})
+
+test('custom dropdowns keep keyboard navigation separate from scoring', async ({ page }) => {
+  await page.goto('./')
+  const trigger = page.locator('header').getByRole('combobox')
+  const list = page.getByRole('listbox')
+  const selected = page.getByRole('option', { selected: true })
+  await expect(page.locator('select')).toHaveCount(0, { timeout: 1000 })
+  await trigger.focus()
+  await page.keyboard.press('Enter')
+  await expect(selected).toHaveText('Use browser language')
+  await page.keyboard.press('End')
+  await page.keyboard.press('Escape')
+  await expect(trigger).toBeFocused()
+  await expect(list).toHaveCount(0)
+  await page.keyboard.press('Space')
+  await page.keyboard.press('n')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'nl')
+  await expect(trigger).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(selected).toHaveText('Nederlands')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en-US')
+  await trigger.click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Enter')
+  await expect(list).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(list).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Settings' })).toBeFocused()
+  const filter = page.locator('.log').getByRole('combobox')
+  await filter.click()
+  for (const key of ['1', '2', 'ArrowLeft', 'ArrowRight', 'g', 'b', 'Backspace'])
+    await page.keyboard.press(key)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.counter')).toHaveText('0')
+  await expect(filter).toBeFocused()
+  await expect(page).toHaveURL(/\/pimsleur-tracker\/$/)
+})
+
+test('menus stay in view, close on outside tap and respect reduced motion', async ({ page }) => {
+  await page.goto('./')
+  const language = page.locator('header').getByRole('combobox')
+  const filter = page.locator('.log').getByRole('combobox')
+  const menu = page.getByRole('listbox')
+  await language.click()
+  await expect(menu).toBeVisible()
+  await expect(menu).toHaveCSS('opacity', '1')
+  await expect(menu).not.toHaveCSS('transition-duration', '0s')
+  await capture(page, 'language')
+  await accessible(page)
+  await page.locator('h1').click()
+  await expect(menu).toHaveCount(0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+    [768, 1024],
+    [1440, 900],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    for (const trigger of [language, filter]) {
+      await trigger.click()
+      await expect(menu).toHaveCSS('transition-duration', '0s')
+      const rect = await menu.boundingBox()
+      expect(rect).toBeTruthy()
+      if (rect) {
+        expect(rect.x).toBeGreaterThanOrEqual(0)
+        expect(rect.x + rect.width).toBeLessThanOrEqual(width)
+        expect(rect.y).toBeGreaterThanOrEqual(0)
+        expect(rect.y + rect.height).toBeLessThanOrEqual(height)
+      }
+      await page.keyboard.press('Escape')
+    }
+  }
+  await filter.click()
+  await capture(page, 'filter')
+  await language.click()
+  await expect(menu).toHaveCount(1)
+  await expect(menu).toHaveAccessibleName('Language')
+  await page.keyboard.press('Escape')
+})
+
+test.describe('phone menus', () => {
+  test.use({ hasTouch: true, viewport: { width: 375, height: 720 } })
+  test('touch selection and dismissal leave the lesson intact', async ({ page }) => {
+    await page.goto('./')
+    const trigger = page.locator('header').getByRole('combobox')
+    await trigger.tap()
+    await page.getByRole('option', { name: 'Nederlands' }).tap({ timeout: 4000 })
+    await expect(page.locator('h1')).toHaveText(messages.nl.current)
+    await trigger.tap()
+    await page.locator('.brand').tap({ timeout: 3000 })
+    await expect(page.getByRole('listbox')).toHaveCount(0)
+    await expect(page.locator('.counter')).toHaveText('0')
+  })
 })

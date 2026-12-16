@@ -1,9 +1,8 @@
 <script setup lang="ts">
+import ChoiceMenu from './ChoiceMenu.vue'
 import { computed, ref, onUnmounted, nextTick } from 'vue'
 import {
   History,
-  Globe,
-  ChevronDown,
   Settings,
   Timer,
   Flag,
@@ -54,6 +53,7 @@ const dialog = ref<HTMLDialogElement>()
 const result = ref<Result>()
 const scoreKeys = ref<HTMLButtonElement[]>([])
 const feedback = ref('')
+const languageOptions = computed(() => ({ auto: text.value.auto, ...languages }))
 const languageName = computed(() => languages[locale.value].replace(' (US)', ''))
 const tallies = computed(() => ({ correct: correct.value, missed: total.value - correct.value }))
 function show(view: Panel) {
@@ -107,7 +107,7 @@ function onKey(e: KeyboardEvent) {
     return
   if (
     e.target instanceof HTMLElement &&
-    (e.target.closest('input,select,textarea,[contenteditable]') ||
+    (e.target.closest('input,textarea,[contenteditable]') ||
       (e.key === 'Enter' && e.target.closest('button')))
   )
     return
@@ -139,24 +139,12 @@ onUnmounted(() => {
         <button :aria-label="text.history" :title="text.history" @click="show('history')">
           <History aria-hidden="true" /><span class="max-sm:hidden">{{ text.history }}</span>
         </button>
-        <label class="picker relative flex items-center gap-2">
-          <Globe aria-hidden="true" />
-          <span class="max-sm:hidden">{{ languageName }}</span><ChevronDown
-            class="max-sm:hidden"
-            :size="15"
-            aria-hidden="true"
-          />
-          <select
-            v-model="prefs.language"
-            :aria-label="text.language"
-            class="absolute inset-0 w-full opacity-0"
-          >
-            <option value="auto">{{ text.auto }}</option>
-            <option v-for="(name, code) in languages" :key="code" :lang="code" :value="code">
-              {{ name }}
-            </option>
-          </select>
-        </label>
+        <ChoiceMenu
+          v-model="prefs.language"
+          :label="text.language"
+          :options="languageOptions"
+          :language-name="languageName"
+        />
         <button :aria-label="text.settings" :title="text.settings" @click="show('settings')">
           <Settings aria-hidden="true" />
         </button>

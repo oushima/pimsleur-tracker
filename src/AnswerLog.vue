@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import ChoiceMenu from './ChoiceMenu.vue'
 import { computed, ref, watch } from 'vue'
-import { Check, X, ChevronDown, Headphones, ChevronLeft, ChevronRight } from '@lucide/vue'
-import { marks, type Answer, type Mark } from './lesson.ts'
+import { Check, X, Headphones, ChevronLeft, ChevronRight } from '@lucide/vue'
+import type { Answer, Mark } from './lesson.ts'
 import type { Messages } from './messages.ts'
 import type { formats } from './locale.ts'
 const props = defineProps<{ answers: Answer[]; text: Messages; fmt: ReturnType<typeof formats> }>()
 const filter = ref<Mark | 'all'>('all')
+const options = computed(() => ({
+  all: props.text.all,
+  missed: props.text.missed,
+  correct: props.text.correct,
+}))
 const page = ref(0)
 const size = 8
 const total = computed(() => props.answers.length)
@@ -34,18 +40,7 @@ const wave = [4, 9, 16, 8, 24, 40, 22, 12, 30, 51, 70, 42, 19, 32, 14, 7]
         <h2 id="log-title">{{ text.log }}</h2>
         <span class="counter">{{ fmt.number(total) }}</span>
       </div>
-      <label class="picker relative flex items-center gap-1">
-        <select
-          v-model="filter"
-          :aria-label="text.filter"
-          class="absolute inset-0 w-full opacity-0"
-        >
-          <option value="all">{{ text.all }}</option>
-          <option v-for="mark in marks" :key="mark" :value="mark">{{ text[mark] }}</option>
-        </select>
-        {{ filter === 'all' ? text.all : text[filter] }}
-        <ChevronDown :size="16" aria-hidden="true" />
-      </label>
+      <ChoiceMenu v-model="filter" :options="options" :label="text.filter" />
     </div>
     <div
       v-if="!entries.length"
