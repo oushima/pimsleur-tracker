@@ -6,6 +6,7 @@ export default defineConfigWithVueTs(
   {
     ignores: [
       'dist/**',
+      'docs/**',
       'reports/**',
       'test-results/**',
       'playwright-report/**',
