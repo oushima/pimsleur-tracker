@@ -245,3 +245,29 @@ test('scroll lock keeps marking and unlocking in reach on a small phone', async 
   await expect(page.locator('html')).not.toHaveClass(/locked/)
   await expect(page.locator('.answer')).toHaveCount(1)
 })
+
+test('both sound cues work without network access after loading the tracker', async ({
+  page,
+  context,
+}) => {
+  await page.goto('./?v=2')
+  await expect(page.getByRole('heading', { name: 'Current lesson' })).toBeVisible()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('checkbox', { name: 'Sound effects' }).check()
+  await page.keyboard.press('Escape')
+  const remoteMedia: string[] = []
+  page.on('request', (request) => {
+    if (request.resourceType() === 'media' && request.url().startsWith('http'))
+      remoteMedia.push(request.url())
+  })
+  // Edge requests the tab icon after the load event. Disconnect once the page is idle.
+  await page.waitForLoadState('networkidle')
+  await context.setOffline(true)
+  await page.keyboard.press('g')
+  await page.keyboard.press('b')
+  await expect(page.locator('.answer')).toHaveCount(2)
+  await page.locator('.finish').click()
+  await expect(page.getByRole('dialog')).toContainText('50%')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(remoteMedia).toEqual([])
+})

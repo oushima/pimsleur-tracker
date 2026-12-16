@@ -13,8 +13,10 @@ import {
 } from './lesson.ts'
 import { keys, load } from './storage.ts'
 import { messages } from './messages.ts'
-import hit from '../assets/audio/positive-2.mp3'
-import miss from '../assets/audio/negative-2.mp3'
+// KEEP: Edge cancelled separate sound requests on reload. Both cues must work
+// after the page loads without another request (the offline sound test).
+import hit from '../assets/audio/positive-2.mp3?inline'
+import miss from '../assets/audio/negative-2.mp3?inline'
 
 export function useTracker() {
   const initial = load()

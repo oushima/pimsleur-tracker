@@ -20,8 +20,11 @@ export default defineConfig({
           timeout: 15000,
         },
       }),
-  projects: ['chromium', 'webkit'].map((browserName) => ({
-    name: browserName,
-    use: { browserName: browserName as 'chromium' | 'webkit' },
-  })),
+  projects: [
+    { name: 'chromium', use: { browserName: 'chromium' } },
+    { name: 'webkit', use: { browserName: 'webkit' } },
+    ...(process.env.TRACKER_EDGE === '1'
+      ? [{ name: 'edge', use: { browserName: 'chromium' as const, channel: 'msedge' } }]
+      : []),
+  ],
 })
