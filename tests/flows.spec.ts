@@ -172,12 +172,13 @@ test('legacy scores, cooldown, keyboard choices, settings and paging', async ({ 
   await volume.press('Tab')
   await expect(page.getByRole('slider')).toHaveValue('99')
   await sound.uncheck()
-  await page.getByRole('checkbox', { name: 'Lock scrolling' }).check()
   await capture(page, 'settings')
   await page.getByRole('dialog').getByText('Keyboard shortcuts').click()
   await page.getByRole('button', { name: 'G', exact: true }).click()
   await capture(page, 'keys')
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).not.toBeVisible()
+  await page.getByRole('button', { name: 'Lock scrolling' }).click()
   await page.reload()
   await expect(page.locator('html')).toHaveClass(/locked/)
   await page.keyboard.press('g')
@@ -212,10 +213,15 @@ test('keyboard, accessible colors, reduced motion and narrow layouts', async ({ 
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).not.toBeVisible()
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('.answer')).toHaveCount(1)
   await expect(page.locator('.answer')).toHaveCSS('animation-name', 'none')
   await page.getByRole('button', { name: 'Settings' }).click()
+  const shade = await page
+    .getByRole('dialog')
+    .evaluate((el) => getComputedStyle(el, '::backdrop').animationName)
+  expect(shade).toBe('none')
   await page.getByLabel('Dark mode').check()
   await accessible(page)
   await page.keyboard.press('Escape')
@@ -243,6 +249,7 @@ test('above goal, exact goal and a malformed save never overwrite prior data', a
   await page.locator('.finish').click()
   await expect(page.getByText(messages['en-US'].met)).toBeVisible()
   await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).not.toBeVisible()
   await page.clock.fastForward(1100)
   await page.keyboard.press('g')
   await expect(page.locator('#accuracy')).toHaveText('83.3%')
@@ -252,7 +259,7 @@ test('above goal, exact goal and a malformed save never overwrite prior data', a
 test('scroll lock keeps marking and unlocking in reach on a small phone', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('./')
-  await page.locator('.utilities').getByRole('button', { name: 'Lock scrolling' }).click()
+  await page.locator('.board').getByRole('button', { name: 'Lock scrolling' }).click()
   const unlock = page.locator('.board').getByRole('button', { name: 'Lock scrolling' })
   await expect(unlock).toBeInViewport()
   await expect(page.locator('.score-key.correct')).toBeInViewport()
@@ -383,5 +390,137 @@ test.describe('phone menus', () => {
     await page.locator('.brand').tap({ timeout: 3000 })
     await expect(page.getByRole('listbox')).toHaveCount(0)
     await expect(page.locator('.counter')).toHaveText('0')
+  })
+})
+
+test.describe('phone interaction', () => {
+  test.use({ viewport: { width: 402, height: 760 }, hasTouch: true })
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript((key) => {
+      if (!localStorage.getItem(key))
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            answers: Array.from({ length: 29 }, (_, i) => ({
+              mark: i % 4 === 3 ? 'correct' : 'missed',
+              seconds: Math.floor(i * 1.14),
+            })),
+            started: Date.now(),
+            accumulated: 44000,
+          }),
+        )
+    }, keys.progress)
+    await page.goto('./')
+    await expect(page.locator('.counter')).toHaveText('29')
+  })
+
+  test('no touch ring on dialog controls, keyboard focus stays visible', async ({ page }) => {
+    await page.getByRole('button', { name: 'History' }).tap()
+    const close = page.getByRole('button', { name: 'Close', exact: true })
+    await expect(close).toBeFocused()
+    await expect(close).toHaveCSS('outline-style', 'none', { timeout: 1000 })
+    await page.keyboard.press('Tab')
+    await expect(close).toHaveCSS('outline-style', 'solid')
+    await close.tap()
+    await expect(page.getByRole('dialog')).not.toBeVisible()
+    await expect(page.locator('header button').first()).toHaveCSS('outline-style', 'none')
+  })
+
+  test('single stationary lock, breathing room and six keys per row', async ({ page }) => {
+    const heading = await page.locator('h1').boundingBox()
+    const pause = await page.locator('.pause').boundingBox()
+    expect(pause!.y - heading!.y - heading!.height).toBeGreaterThanOrEqual(7)
+    const lock = page.getByRole('button', { name: 'Lock scrolling' })
+    await expect(lock).toHaveCount(1)
+    await expect(lock).toBeInViewport()
+    const before = await lock.boundingBox()
+    await lock.tap()
+    await expect(lock).toHaveCount(1)
+    expect(await lock.boundingBox()).toEqual(before)
+    await lock.tap()
+    await page.getByRole('button', { name: 'Keyboard shortcuts' }).first().tap()
+    await expect(page.locator('.key-group')).toHaveCount(2)
+    for (const width of [402, 375, 320]) {
+      await page.setViewportSize({ width, height: 700 })
+      for (const group of await page.locator('.key-group').all()) {
+        const boxes = await group.locator('button').evaluateAll((items) =>
+          items.map((e) => {
+            const el = e as HTMLElement
+            return [el.offsetTop, el.offsetWidth, el.offsetHeight]
+          }),
+        )
+        expect(boxes).toHaveLength(6)
+        expect(new Set(boxes.map(([y]) => y)).size).toBe(1)
+        for (const [, w, h] of boxes) {
+          expect(w).toBeGreaterThanOrEqual(36)
+          expect(h).toBeGreaterThanOrEqual(44)
+        }
+      }
+      await fit(page, width, 700)
+    }
+  })
+  test('a second tap dismisses either picker even when focus moves first', async ({ page }) => {
+    for (const trigger of await page.getByRole('combobox').all()) {
+      await trigger.tap()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      await trigger.tap()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false', { timeout: 750 })
+      await trigger.press('Enter')
+      await trigger.evaluate((el) => el.blur())
+      await trigger.tap()
+      await expect(trigger).toHaveAttribute('aria-expanded', 'false', { timeout: 750 })
+    }
+  })
+  test('long miss lists stay compact and expand in summary and history', async ({ page }) => {
+    await page.locator('.finish').tap()
+    const review = page.getByRole('button', { name: /Missed answers.*22/ })
+    await expect(review).toHaveAttribute('aria-expanded', 'false', { timeout: 1200 })
+    await review.tap()
+    await expect(page.locator('.miss-times li')).toHaveCount(22)
+    await expect(page.locator('.miss-times li').first()).toHaveText('00:00')
+    await expect(page.getByRole('button', { name: 'Save and finish' })).toBeInViewport()
+    const times = page.locator('.miss-times')
+    await expect.poll(() => times.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0)
+    await capture(page, 'misses')
+    await page.getByRole('button', { name: 'Save and finish' }).tap()
+    await page.getByRole('button', { name: 'History' }).tap()
+    await page.locator('summary').tap()
+    await expect(review).toHaveAttribute('aria-expanded', 'false')
+    await review.tap()
+    await expect(page.locator('.miss-times li')).toHaveCount(22)
+  })
+  test('dragging the log pages in both directions without changing answers', async ({ page }) => {
+    const first = page.locator('.answer .index').first()
+    await expect(first).toHaveText('29')
+    const rows = page.locator('.log ol').first()
+    await rows.scrollIntoViewIfNeeded()
+    const drag = async (dir: number) => {
+      const bounds = await page.locator('.log').boundingBox()
+      const center = bounds!.x + bounds!.width / 2
+      const y = bounds!.y + 125
+      await page.mouse.move(center + dir * 95, y)
+      await page.mouse.down()
+      await page.mouse.move(center - dir * 95, y, { steps: 10 })
+      const gap = await page.locator('.answer-page').evaluateAll((slides) => {
+        const current = slides.findIndex((el) => el.getAttribute('aria-hidden') === 'false')
+        const adjacent = slides[current + 1] ?? slides[current - 1]
+        const a = slides[current]!.getBoundingClientRect()
+        const b = adjacent!.getBoundingClientRect()
+        return Math.abs(a.left - b.left) - a.width
+      })
+      expect(gap).toBeGreaterThanOrEqual(16)
+      await page.mouse.up()
+    }
+    await drag(1)
+    await expect(first).toHaveText('21', { timeout: 1500 })
+    await drag(-1)
+    await expect(first).toHaveText('29')
+    await page.getByRole('button', { name: 'Older' }).click()
+    await expect(first).toHaveText('21')
+    await pick(page, '.log', 'Missed')
+    await expect(first).toHaveText('29')
+    await drag(1)
+    await expect(first).toHaveText('18')
+    await expect(page.locator('.counter')).toHaveText('29')
   })
 })

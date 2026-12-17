@@ -18,11 +18,17 @@ import {
   LockOpen,
   Lock,
   Trash2,
+  ArrowLeft,
+  ArrowRight,
+  Delete,
+  CornerDownLeft,
+  ChevronDown,
 } from '@lucide/vue'
 import { accuracy, goal, keyMark, marks, shortcuts, type Result } from './lesson.ts'
 import { languages } from './locale.ts'
 import { useTracker } from './useTracker.ts'
 import ScoreDial from './ScoreDial.vue'
+import MissedAnswers from './MissedAnswers.vue'
 import AnswerLog from './AnswerLog.vue'
 import wordmark from '../assets/images/pimsleur.svg'
 
@@ -49,6 +55,17 @@ const {
 } = useTracker()
 type Panel = 'settings' | 'shortcuts' | 'history' | 'result' | 'help' | 'confirmClear'
 const panel = ref<Panel | null>(null)
+const closing = ref(false)
+const keyIcons = { ArrowLeft, ArrowRight, Backspace: Delete, Enter: CornerDownLeft }
+function isIconKey(key: string): key is keyof typeof keyIcons {
+  return Object.hasOwn(keyIcons, key)
+}
+const keyLabels = computed(() => ({
+  ArrowLeft: text.value.leftArrow,
+  ArrowRight: text.value.rightArrow,
+  Enter: text.value.enter,
+  Backspace: text.value.backspace,
+}))
 const dialog = ref<HTMLDialogElement>()
 const result = ref<Result>()
 const scoreKeys = ref<HTMLButtonElement[]>([])
@@ -57,31 +74,49 @@ const languageOptions = computed(() => ({ auto: text.value.auto, ...languages })
 const languageName = computed(() => languages[locale.value].replace(' (US)', ''))
 const tallies = computed(() => ({ correct: correct.value, missed: total.value - correct.value }))
 function show(view: Panel) {
+  if (closing.value) return
   if (view === 'result') result.value = summary()
   panel.value = view
   void nextTick(() => {
-    dialog.value?.showModal()
-    dialog.value?.querySelector('button')?.focus()
+    if (!dialog.value?.open) dialog.value?.showModal()
+    dialog.value?.querySelector('button')?.focus({ preventScroll: true })
   })
 }
-function close() {
-  dialog.value?.close()
+function cycleFocus(event: KeyboardEvent) {
+  const modal = dialog.value
+  if (!modal) return
+  const controls = [
+    ...modal.querySelectorAll<HTMLElement>('button:enabled,input:enabled,summary,[tabindex="0"]'),
+  ].filter((el) => !el.closest('[inert]') && el.getClientRects().length)
+  const first = controls.at(0)
+  const last = controls.at(-1)
+  if (!first || !last) return
+  if (document.activeElement === (event.shiftKey ? first : last)) {
+    event.preventDefault()
+    const next = event.shiftKey ? last : first
+    next.focus()
+  }
+}
+async function close() {
+  const modal = dialog.value
+  if (!modal || closing.value) return
+  closing.value = true
+  await nextTick()
+  await Promise.allSettled(modal.getAnimations().map((motion) => motion.finished))
+  modal.close()
   panel.value = null
+  closing.value = false
 }
 function removeHistory() {
   clearHistory()
   show('history')
 }
-function finished() {
-  if (!result.value) return
+async function finished() {
+  if (!result.value || closing.value) return
   complete(result.value)
-  close()
-  void nextTick(() => scoreKeys.value[0]?.focus())
-}
-function toggleLock() {
-  prefs.lock = !prefs.lock
-  if (prefs.lock)
-    void nextTick(() => document.querySelector('.board')?.scrollIntoView({ block: 'center' }))
+  await close()
+  await nextTick()
+  scoreKeys.value[0]?.focus({ preventScroll: true })
 }
 function toggleKey(key: string) {
   const index = prefs.disabled.indexOf(key)
@@ -187,7 +222,25 @@ onUnmounted(() => {
       </button>
     </div>
     <div class="workspace grid">
-      <section class="panel board flex flex-col" :aria-label="text.accuracy">
+      <section class="panel board relative flex flex-col" :aria-label="text.accuracy">
+        <button
+          class="board-tool sound"
+          :aria-pressed="prefs.sound"
+          :aria-label="text.sound"
+          :title="text.sound"
+          @click="prefs.sound = !prefs.sound"
+        >
+          <component :is="prefs.sound ? Volume2 : VolumeX" :size="20" aria-hidden="true" />
+        </button>
+        <button
+          class="board-tool lock"
+          :aria-pressed="prefs.lock"
+          :aria-label="text.lock"
+          :title="text.lock"
+          @click="prefs.lock = !prefs.lock"
+        >
+          <component :is="prefs.lock ? Lock : LockOpen" :size="20" aria-hidden="true" />
+        </button>
         <ScoreDial :value="score" :text="text" :percent="fmt.percent" />
         <p aria-live="polite" aria-atomic="true" class="sr-only">
           {{ text.answers(total, fmt.number(total)) }}, {{ text.accuracy }} {{ fmt.percent(score) }}
@@ -207,7 +260,9 @@ onUnmounted(() => {
                 :stroke-width="2.6"
                 aria-hidden="true" /></span
             ><span class="mark-name">{{ text[mark] }}</span>
-            <span class="values flex items-center justify-center gap-2 tabular-nums"
+            <span
+              :key="tallies[mark]"
+              class="values flex items-center justify-center gap-2 tabular-nums"
               >{{ fmt.number(tallies[mark]) }}
               <span>{{ fmt.percent(accuracy(tallies[mark], total)) }}</span></span
             >
@@ -216,57 +271,30 @@ onUnmounted(() => {
             }}</kbd>
           </button>
         </div>
-        <div class="flex items-center justify-center gap-2">
-          <button
-            v-if="prefs.lock"
-            :aria-label="text.lock"
-            :title="text.lock"
-            aria-pressed="true"
-            class="link"
-            @click="prefs.lock = false"
-          >
-            <Lock :size="18" aria-hidden="true" /></button
-          ><button :disabled="!total" class="undo" @click="revert">
-            <Undo2 :size="20" aria-hidden="true" />{{ text.undo }}
+        <div class="board-actions">
+          <button :title="text.shortcuts" :aria-label="text.shortcuts" @click="show('shortcuts')">
+            <Keyboard :size="20" aria-hidden="true" />
+          </button>
+          <button :disabled="!total" class="undo" @click="revert">
+            <Undo2 :size="19" aria-hidden="true" />{{ text.undo }}
+          </button>
+          <button :title="text.help" :aria-label="text.help" @click="show('help')">
+            <CircleHelp :size="20" aria-hidden="true" />
           </button>
         </div>
       </section>
-      <AnswerLog :answers="state.lesson.answers" :text="text" :fmt="fmt" />
-    </div>
-    <div class="utilities flex flex-wrap items-center justify-between">
-      <div class="flex">
-        <button @click="show('shortcuts')">
-          <Keyboard aria-hidden="true" /><span class="max-sm:sr-only">{{ text.shortcuts }}</span>
-        </button>
-        <button @click="show('help')"><CircleHelp aria-hidden="true" />{{ text.help }}</button>
-      </div>
-      <div class="flex">
-        <button
-          :aria-pressed="prefs.sound"
-          :aria-label="text.sound"
-          :title="text.sound"
-          @click="prefs.sound = !prefs.sound"
-        >
-          <component :is="prefs.sound ? Volume2 : VolumeX" aria-hidden="true" />
-        </button>
-        <button
-          :aria-pressed="prefs.lock"
-          :aria-label="text.lock"
-          :title="text.lock"
-          @click="toggleLock"
-        >
-          <component :is="prefs.lock ? Lock : LockOpen" aria-hidden="true" />
-        </button>
-      </div>
+      <AnswerLog :answers="state.lesson.answers" :tallies="tallies" :text="text" :fmt="fmt" />
     </div>
   </main>
   <dialog
     ref="dialog"
     :aria-labelledby="panel ? 'modal-title' : undefined"
-    @cancel="close"
+    :class="{ closing }"
+    @keydown.tab="cycleFocus"
+    @cancel.prevent="close"
     @click.self="close"
   >
-    <div v-if="panel" class="dialog-body">
+    <div v-if="panel" :key="panel" class="dialog-body">
       <div class="dialog-head flex items-center justify-between gap-3">
         <h2 id="modal-title">{{ text[panel] }}</h2>
         <button :aria-label="text.close" @click="close"><X aria-hidden="true" /></button>
@@ -276,29 +304,32 @@ onUnmounted(() => {
         <label class="setting"
           >{{ text.sound }}<input v-model="prefs.sound" type="checkbox"
         /></label>
-        <div v-if="prefs.sound" class="setting volume gap-2">
-          <label for="volume">{{ text.volume }}</label>
-          <input
-            id="volume"
-            :value="prefs.volume"
-            type="range"
-            min="0"
-            max="100"
-            @input="setVolume"
-          />
-          <input
-            :value="prefs.volume"
-            :aria-label="text.volume"
-            type="number"
-            min="0"
-            max="100"
-            @change="setVolume"
-          />%
+        <div class="reveal" :inert="!prefs.sound" :aria-hidden="!prefs.sound">
+          <div>
+            <div class="setting volume gap-2">
+              <label for="volume">{{ text.volume }}</label>
+              <input
+                id="volume"
+                :value="prefs.volume"
+                type="range"
+                min="0"
+                max="100"
+                @input="setVolume"
+              />
+              <input
+                :value="prefs.volume"
+                :aria-label="text.volume"
+                type="number"
+                min="0"
+                max="100"
+                @change="setVolume"
+              />%
+            </div>
+          </div>
         </div>
         <label v-if="supportsVibration" class="setting"
           >{{ text.vibration }}<input v-model="prefs.vibration" type="checkbox"
         /></label>
-        <label class="setting">{{ text.lock }}<input v-model="prefs.lock" type="checkbox" /></label>
         <button class="link" @click="show('shortcuts')">
           <Keyboard aria-hidden="true" />{{ text.shortcuts }}
         </button>
@@ -307,22 +338,17 @@ onUnmounted(() => {
         <p>{{ text.keyHint }}</p>
         <div v-for="mark in marks" :key="mark" class="key-group">
           <h3 :class="mark">{{ text[mark] }}</h3>
-          <div class="flex flex-wrap gap-2">
+          <div class="shortcut-row">
             <button
               v-for="key in shortcuts[mark]"
               :key="key"
               :aria-pressed="!prefs.disabled.includes(key)"
+              :title="isIconKey(key) ? keyLabels[key] : undefined"
+              :aria-label="isIconKey(key) ? keyLabels[key] : key.toUpperCase()"
               @click="toggleKey(key)"
             >
-              {{
-                key === 'ArrowLeft'
-                  ? '←'
-                  : key === 'ArrowRight'
-                    ? '→'
-                    : key.length === 1
-                      ? key.toUpperCase()
-                      : key
-              }}
+              <component v-if="isIconKey(key)" :is="keyIcons[key]" :size="19" aria-hidden="true" />
+              <span v-else>{{ key.toUpperCase() }}</span>
             </button>
           </div>
         </div>
@@ -337,16 +363,18 @@ onUnmounted(() => {
         >
         <details v-for="item in state.history" :key="item.date">
           <summary>
-            {{ fmt.date(item.date) }} <b>{{ fmt.percent(accuracy(item.correct, item.total)) }}</b>
+            <span>{{ fmt.date(item.date) }}</span><b>{{
+              fmt.percent(accuracy(item.correct, item.total))
+            }}</b>
+            <ChevronDown :size="17" aria-hidden="true" />
           </summary>
-          <p>
-            {{ text.correct }} {{ fmt.number(item.correct) }} / {{ fmt.number(item.total) }} •
-            {{ fmt.clock(item.duration) }}
-          </p>
-          <p v-if="item.misses.length">
-            {{ text.review }} ({{ fmt.number(item.misses.length) }})
-            <span>{{ item.misses.map(fmt.clock).join(', ') }}</span>
-          </p>
+          <div class="history-entry">
+            <p>
+              {{ text.correct }} {{ fmt.number(item.correct) }} / {{ fmt.number(item.total) }} •
+              {{ fmt.clock(item.duration) }}
+            </p>
+            <MissedAnswers :times="item.misses" :text="text" :fmt="fmt" />
+          </div>
         </details>
         <button v-if="state.history.length" class="danger" @click="show('confirmClear')">
           <Trash2 :size="18" aria-hidden="true" />{{ text.clear }}
@@ -365,16 +393,18 @@ onUnmounted(() => {
       </template>
       <template v-else-if="panel === 'result' && result">
         <div class="summary">
-          <strong>{{ fmt.percent(score) }}</strong>
-          <p>
-            {{ text.correct }} {{ fmt.number(correct) }} / {{ fmt.number(total) }} •
-            {{ fmt.clock(result.duration) }}
-          </p>
-          <p>{{ score >= goal ? text.met : text.practice }}</p>
-          <p v-if="result.misses.length">
-            {{ text.review }} ({{ fmt.number(result.misses.length) }})
-            <span>{{ result.misses.map(fmt.clock).join(', ') }}</span>
-          </p>
+          <div class="summary-score">
+            <strong>{{ fmt.percent(accuracy(result.correct, result.total)) }}</strong>
+            <div class="summary-metrics">
+              <span
+                ><Check :size="17" aria-hidden="true" />{{ text.correct }}
+                {{ fmt.number(result.correct) }} / {{ fmt.number(result.total) }}</span
+              >
+              <span><Timer :size="17" aria-hidden="true" />{{ fmt.clock(result.duration) }}</span>
+            </div>
+          </div>
+          <p>{{ accuracy(result.correct, result.total) >= goal ? text.met : text.practice }}</p>
+          <MissedAnswers :times="result.misses" :text="text" :fmt="fmt" />
         </div>
         <div class="dialog-actions">
           <button @click="close">{{ text.cancel }}</button><button

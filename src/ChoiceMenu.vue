@@ -39,7 +39,9 @@ function place() {
   })
 }
 
-function dismissOutside(e: PointerEvent) {
+// KEEP: Safari blurs a trigger before tapping it again. A blur handler reopened
+// the menu on the following click. See the second tap test in flows.spec.ts.
+function dismissOutside(e: PointerEvent | FocusEvent) {
   if (!(e.target instanceof Node)) return
   if (!trigger.value?.contains(e.target) && !menu.value?.contains(e.target)) open.value = false
 }
@@ -48,10 +50,12 @@ watch(open, (visible, _, cleanup) => {
   if (!visible) return
   place()
   window.addEventListener('pointerdown', dismissOutside, true)
+  window.addEventListener('focusin', dismissOutside, true)
   window.addEventListener('resize', place)
   window.addEventListener('scroll', place, { passive: true })
   cleanup(() => {
     window.removeEventListener('pointerdown', dismissOutside, true)
+    window.removeEventListener('focusin', dismissOutside, true)
     window.removeEventListener('resize', place)
     window.removeEventListener('scroll', place)
   })
@@ -150,7 +154,6 @@ function navigate(e: KeyboardEvent) {
     :aria-expanded="open"
     :aria-activedescendant="open ? id + '-' + active : undefined"
     @keydown.stop="navigate"
-    @blur="open = false"
     @click="toggle"
   >
     <Globe v-if="languageName" aria-hidden="true" />
@@ -181,7 +184,7 @@ function navigate(e: KeyboardEvent) {
         role="option"
         :aria-selected="key === value"
         :class="{ highlighted: index === active }"
-        @pointermove="active = index"
+        @pointerenter="active = index"
         @click="choose(index)"
       >
         <Monitor v-if="key === 'auto'" :size="18" aria-hidden="true" />

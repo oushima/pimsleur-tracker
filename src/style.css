@@ -32,7 +32,11 @@ body {
   background: var(--color-accent-soft);
   color: var(--color-ink);
 }
-:focus-visible {
+html[data-input='pointer'] :focus {
+  outline-style: none;
+}
+html:not([data-input='pointer']) :focus-visible,
+html[data-input='keyboard'] :focus {
   outline: 3px solid var(--color-focus);
   outline-offset: 3px;
 }
@@ -69,6 +73,7 @@ summary {
   font-weight: 500;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 button {
   display: inline-flex;
@@ -79,8 +84,8 @@ button {
   min-width: 44px;
   border-radius: 12px;
 }
-button:active:not(:disabled) {
-  transform: translateY(1px);
+button:not(.board-tool):active:not(:disabled) {
+  transform: scale(0.96);
 }
 button:disabled {
   opacity: 0.55;
@@ -138,7 +143,6 @@ input {
 .tools button {
   font-weight: 600;
 }
-.mast .tools button:hover,
 .mast .tools .picker[aria-expanded='true'] {
   background: var(--color-accent-soft);
   color: var(--color-ink);
@@ -149,26 +153,20 @@ input {
   padding-inline: 12px;
 }
 .tools svg:not([width='15']),
-.utilities svg,
 .timer > svg {
   width: 20px;
   height: 20px;
 }
-.picker:hover,
-.picker[aria-expanded='true'],
-.undo:not(:disabled):hover,
-.dialog-head button:hover,
-.pager button:not(:disabled):hover {
+.picker[aria-expanded='true'] {
   background-color: var(--color-paper-3);
 }
-.lesson-head,
-.utilities {
+.lesson-head {
   color: var(--snow);
   --color-focus: var(--snow);
 }
-.utilities button:hover,
-.pause:hover {
-  background: var(--color-glass);
+.pause.active {
+  color: var(--klein);
+  background: var(--snow);
 }
 .lesson-head {
   margin: 40px 0 24px;
@@ -178,6 +176,7 @@ input {
   gap: 24px;
 }
 .timer {
+  min-height: 44px;
   font-size: 1.125rem;
   font-weight: 500;
 }
@@ -189,7 +188,9 @@ input {
   margin-right: 12px;
 }
 .pause {
-  margin: -8px 0;
+  border-radius: 50px;
+  padding-inline: 8px;
+  background: var(--color-glass);
   font-size: 0.875rem;
 }
 .finish,
@@ -214,6 +215,9 @@ input {
   opacity: 0.85;
 }
 
+main.shell {
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
+}
 .workspace {
   grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
   gap: 24px;
@@ -243,6 +247,9 @@ dialog {
   stroke: var(--color-track);
 }
 .progress {
+  transition:
+    stroke-dashoffset 360ms var(--ease-out),
+    stroke var(--dur-short);
   stroke: var(--color-accent);
 }
 .goal-mark {
@@ -288,7 +295,10 @@ dialog {
   padding: 20px 8px;
   border: 1px solid var(--color-panel-border);
   border-radius: var(--radius-key);
-  transition: transform var(--dur-micro) var(--ease-out);
+  transition:
+    transform var(--dur-spring) var(--ease-spring),
+    background-color var(--dur-micro),
+    border-color var(--dur-micro);
 }
 .score-key:active:not(:disabled),
 .score-key.pressed {
@@ -399,14 +409,79 @@ kbd {
   width: 3px;
   border-radius: 3px;
 }
-.answer {
+.answer-window {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: clip;
+  position: relative;
+  animation: appear var(--dur-short) var(--ease-out);
+}
+.answer-window.paged {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+.answer-page {
+  grid-area: 1 / 1;
+  width: 100%;
+  position: relative;
+  /* KEEP: without the gap the outgoing time touches the incoming row number.
+     The log drag test measures the gap during a swipe. */
+  transform: translate3d(calc(var(--position) * (100% + 24px) + var(--drag, 0px)), 0, 0);
+  transition: transform 370ms var(--ease-spring);
+}
+.dragging {
+  cursor: grabbing;
+}
+.dragging .answer-page {
+  transition: none;
+}
+.entry {
   min-height: 44px;
   border-bottom: 1px solid var(--color-rule);
   color: var(--color-muted);
 }
-.answer:first-child {
-  animation: appear var(--dur-short) var(--ease-out);
+.row-move {
+  transition: transform var(--dur-spring) var(--ease-spring);
 }
+.row-enter-active {
+  animation: row-in var(--dur-spring) var(--ease-spring);
+}
+.row-leave-active {
+  position: absolute;
+  width: 100%;
+  pointer-events: none;
+  animation: row-out var(--dur-micro) ease-in forwards;
+}
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes row-out {
+  to {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.page-count {
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+.page-count > span:last-child {
+  display: inline-block;
+}
+.pager button {
+  padding-inline: 8px;
+  color: var(--color-accent);
+}
+
 .index {
   font-size: 0.9rem;
   min-width: 2.5ch;
@@ -434,49 +509,40 @@ kbd {
   padding-block: 4px;
   color: var(--color-muted);
 }
-.utilities {
-  margin: 12px 0 0;
-  padding-bottom: 24px;
-  font-size: 0.95rem;
-}
-
-.utilities > div {
-  gap: 8px;
-}
-.utilities > div:first-child {
-  margin-left: -12px;
-}
-.utilities > div:first-child button,
-.pager button {
-  padding-inline: 12px;
-}
-.utilities > div:last-child {
-  background: var(--navy);
-  color: var(--snow);
-  border-radius: 24px;
-  padding: 4px;
-  gap: 4px;
-}
-.utilities button[aria-pressed] {
+.board-tool {
+  position: absolute;
+  top: 16px;
+  color: var(--color-muted);
+  background: var(--color-paper-3);
   border-radius: 50%;
 }
-.utilities button[aria-pressed='true'] {
-  background: var(--snow);
-  color: var(--navy);
+.board-tool.lock {
+  right: 16px;
 }
-.utilities button[aria-pressed]:focus-visible {
-  outline-offset: 0;
-  outline-color: var(--sky);
+.board-tool.sound {
+  left: 16px;
 }
+.board-tool[aria-pressed='true'] {
+  color: var(--color-accent-ink);
+  background: var(--color-accent);
+}
+.board-actions {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  color: var(--color-muted);
+}
+.board-actions .undo {
+  justify-self: center;
+}
+
 .link {
   color: var(--color-accent);
 }
-.link:hover,
-.danger:hover {
-  text-decoration: underline;
-}
+
 .dialog-body {
   padding: 24px;
+  animation: appear var(--dur-short) var(--ease-out);
 }
 dialog {
   position: fixed;
@@ -488,13 +554,56 @@ dialog {
   overscroll-behavior: contain;
 }
 dialog[open] {
-  animation: appear var(--dur-short) var(--ease-out);
+  animation: present 320ms var(--ease-spring);
 }
 dialog::backdrop {
   background: var(--color-backdrop);
+  animation: shade var(--dur-short) var(--ease-out);
 }
+dialog[open].closing {
+  pointer-events: none;
+  animation: dismiss 155ms ease-in forwards;
+}
+dialog.closing::backdrop {
+  animation: shade 155ms ease-in reverse forwards;
+}
+@keyframes present {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes dismiss {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+}
+@keyframes shade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .dialog-head {
-  margin: -8px -8px 16px 0;
+  margin: -4px -4px 16px 0;
+}
+.dialog-head button {
+  flex-shrink: 0;
+  background: var(--color-paper-3);
+  color: var(--color-ink-2);
+  border-radius: 50%;
 }
 .dialog-head h2 {
   font-size: 1.45rem;
@@ -516,9 +625,38 @@ details {
   justify-content: space-between;
 }
 .setting input[type='checkbox'] {
-  width: 22px;
-  height: 22px;
+  appearance: none;
+  width: 44px;
+  height: 28px;
+  border-radius: 20px;
+  background: var(--color-scale);
+  padding: 4px;
+  transition: background-color var(--dur-short);
 }
+.setting input[type='checkbox']::before {
+  content: '';
+  display: block;
+  background: var(--snow);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  transition: transform var(--dur-spring) var(--ease-spring);
+}
+.setting input[type='checkbox']:checked {
+  background: var(--color-accent);
+}
+.setting input[type='checkbox']:checked::before {
+  transform: translateX(16px);
+}
+@media (forced-colors: active) {
+  .setting input[type='checkbox'] {
+    appearance: auto;
+  }
+  .setting input[type='checkbox']::before {
+    display: none;
+  }
+}
+
 .setting input[type='range'] {
   width: 100%;
   min-width: 40px;
@@ -543,43 +681,162 @@ details {
 .key-group h3 {
   margin-bottom: 8px;
 }
+.shortcut-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
 .key-group button {
-  padding-inline: 12px;
-  border: 1px solid var(--color-scale);
+  min-width: 0;
+  padding: 0;
+  background: var(--color-paper-3);
   color: var(--color-muted);
 }
 .key-group button[aria-pressed='true'] {
-  background: var(--color-accent-soft);
-  color: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+.key-group button[aria-pressed='false'] {
+  text-decoration: line-through;
 }
 .dialog-actions {
-  flex-wrap: wrap;
   gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+.dialog-actions .primary {
+  padding-inline: 16px;
+}
+.summary-score {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 12px;
 }
 .summary strong {
-  font-size: 3rem;
+  font-size: 2.75rem;
   letter-spacing: -0.04em;
   font-weight: 600;
+  line-height: 1.15;
   color: var(--color-ink);
 }
+.summary-metrics {
+  display: grid;
+  gap: 4px;
+  color: var(--color-ink-2);
+}
+.summary-metrics span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.summary-metrics svg {
+  color: var(--color-muted);
+}
+.miss-review {
+  margin-top: 16px;
+  border-radius: 12px;
+  background: var(--color-paper-3);
+}
+.review-toggle {
+  width: 100%;
+  padding: 4px 12px;
+  min-height: 48px;
+  color: var(--color-ink);
+}
+.review-toggle .counter {
+  background: var(--color-paper-2);
+  color: var(--color-error);
+}
+.review-toggle .chevron,
+summary svg {
+  transition: transform var(--dur-spring) var(--ease-spring);
+}
+.review-toggle[aria-expanded='true'] .chevron,
+details[open] summary svg {
+  transform: rotate(180deg);
+}
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--dur-short) var(--ease-out);
+}
+.reveal[aria-hidden='false'] {
+  grid-template-rows: 1fr;
+}
+.reveal > div {
+  min-height: 0;
+  overflow: clip;
+  transition:
+    opacity var(--dur-short),
+    transform var(--dur-spring) var(--ease-spring);
+}
+.reveal[aria-hidden='true'] > div {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+.miss-times {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-height: calc(12em + 12px);
+  overflow-y: auto;
+  padding: 0 12px 12px;
+  font-size: 0.9375rem;
+  line-height: 2;
+  color: var(--color-ink-2);
+  font-variant-numeric: tabular-nums;
+  outline-offset: -3px;
+}
+.miss-times li {
+  white-space: nowrap;
+  text-align: center;
+}
 summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding-block: 16px;
+  list-style: none;
+}
+summary::-webkit-details-marker {
+  display: none;
 }
 summary b {
-  float: right;
+  margin-left: auto;
   color: var(--color-accent);
   font-weight: 600;
 }
+.history-entry {
+  padding-bottom: 16px;
+  animation: appear var(--dur-short) var(--ease-out);
+}
+details::details-content {
+  interpolate-size: allow-keywords;
+  block-size: 0;
+  overflow: clip;
+  transition:
+    block-size var(--dur-short) var(--ease-out),
+    content-visibility var(--dur-short) allow-discrete;
+}
+details[open]::details-content {
+  block-size: auto;
+}
+
 html:has(dialog[open]) {
   overflow-y: hidden;
 }
-html.locked {
-  overflow-y: hidden;
-}
-.locked .board,
-.locked .board button {
-  touch-action: pinch-zoom;
+@media (min-height: 520px) {
+  html.locked {
+    overflow-y: hidden;
+  }
+  .locked .board,
+  .locked .board button {
+    touch-action: pinch-zoom;
+  }
 }
 @keyframes appear {
   from {
@@ -678,14 +935,14 @@ html.locked {
   .lesson-name {
     align-items: flex-start;
     flex-direction: column;
-    gap: 4px;
+    gap: 8px;
   }
   h1 {
     font-size: 1.46rem;
   }
   .timer {
     font-size: 1rem;
-    min-height: 28px;
+    min-height: 44px;
   }
   .timer:before {
     display: none;
@@ -765,19 +1022,22 @@ html.locked {
   .wave > div:nth-child(2) {
     transform: scale(-1, 0.75);
   }
-  .utilities {
-    font-size: 0.875rem;
-    margin: 8px 0 0;
+  .board-tool {
+    top: 12px;
   }
-  .utilities > div {
-    gap: 0;
+  .board-tool.sound {
+    left: 12px;
   }
-  .utilities > div:first-child button {
-    padding-inline: 8px;
+  .board-tool.lock {
+    right: 12px;
   }
-  .utilities > div:first-child {
-    margin-left: -8px;
+  .dialog-actions .primary {
+    padding-inline: 12px;
   }
+  .shortcut-row {
+    gap: 4px;
+  }
+
   .dialog-body {
     padding: 20px;
   }
@@ -825,8 +1085,31 @@ html.locked {
   .lesson-name h1 {
     font-size: 1.25rem;
   }
-  .utilities {
-    font-size: 0.82rem;
+  .dialog-body {
+    padding: 16px;
+  }
+  .shortcut-row {
+    gap: 4px;
+  }
+  .summary strong {
+    font-size: 2.125rem;
+  }
+  .summary-metrics,
+  .dialog-actions {
+    font-size: 0.875rem;
+  }
+  .dialog-head h2 {
+    font-size: 1.25rem;
+  }
+  .dialog-actions .primary {
+    padding-inline: 8px;
+  }
+  .pager button {
+    padding-inline: 4px;
+  }
+  .miss-times {
+    max-height: calc(8em + 12px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 .picker .chevron {
@@ -871,7 +1154,7 @@ html.locked {
   transform: translateY(0) scale(1);
   transition:
     opacity var(--dur-micro) ease-out,
-    transform var(--menu-duration) var(--menu-spring);
+    transform var(--dur-spring) var(--ease-spring);
 }
 .choice-menu li {
   display: flex;
@@ -900,15 +1183,13 @@ html.locked {
   color: var(--color-accent);
   font-weight: 600;
 }
-body:has(.picker:focus-visible) .choice-menu li.highlighted {
+html[data-input='keyboard'] .choice-menu li.highlighted {
   outline: 2px solid var(--color-accent);
   outline-offset: -2px;
 }
-.choice-menu li:hover {
-  background: var(--color-accent-soft);
-}
+
 .choice-check {
-  animation: check-in var(--menu-duration) var(--menu-spring);
+  animation: check-in var(--dur-spring) var(--ease-spring);
 }
 @keyframes check-in {
   from {
@@ -920,15 +1201,100 @@ body:has(.picker:focus-visible) .choice-menu li.highlighted {
     transform: scale(1);
   }
 }
+/* Shared motion for control and content changes. Focus indication stays instant. */
+body,
+.panel,
+.backdrop path,
+dialog,
+.setting,
+.miss-review,
+.target,
+.entry,
+.counter,
+.dial-center strong,
+.dialog-body p,
+.choice-menu li,
+.keys .values {
+  transition-property: background-color, color, border-color, fill;
+  transition-duration: var(--dur-short);
+}
+button:not(.score-key),
+summary {
+  transition:
+    background-color var(--dur-micro),
+    color var(--dur-micro),
+    opacity var(--dur-short),
+    border-color var(--dur-micro),
+    transform var(--dur-spring) var(--ease-spring);
+}
+/* KEEP: the stationary lock test caught the press shrinking its 44px target.
+   Only the icon and fill animate on the board tools. */
+button:not(.score-key, .board-tool):active:not(:disabled) {
+  transition-duration: 65ms;
+  transform: scale(0.94);
+}
+@keyframes settle {
+  from {
+    transform: scale(0.86);
+    opacity: 0.5;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.dial-center strong,
+.keys .values,
+.counter,
+.page-count > span:last-child,
+.summary strong {
+  animation: settle var(--dur-spring) var(--ease-spring);
+}
+.board-tool svg,
+.pause svg,
+.pause,
+.alert,
+.pager,
+.empty,
+.mark-icon svg {
+  animation: present var(--dur-spring) var(--ease-spring);
+}
+@media (hover: hover) {
+  .mast .tools button:hover,
+  .picker:hover,
+  .dialog-head button:hover,
+  .pager button:not(:disabled):hover,
+  .choice-menu li:hover {
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+  }
+  .link:hover,
+  .danger:hover {
+    text-decoration: underline;
+  }
+  .board-actions button:not(:disabled):hover,
+  .key-group button:hover,
+  .review-toggle:hover {
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+  }
+  .board-tool:hover {
+    filter: brightness(0.92);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  dialog::backdrop {
     transition: none !important;
     animation: none !important;
     scroll-behavior: auto !important;
   }
-  button:active:not(:disabled),
+  details::details-content {
+    transition: none !important;
+  }
+  button:not(.score-key, .board-tool):active:not(:disabled),
   .score-key.pressed,
   .score-key:active:not(:disabled) {
     transform: none;

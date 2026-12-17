@@ -14,7 +14,8 @@ defineProps<{ value: number; percent: (value: number) => string; text: Messages 
         cx="120"
         cy="120"
         r="110"
-        :stroke-dasharray="value * circumference + ' ' + circumference"
+        :stroke-dasharray="circumference"
+        :stroke-dashoffset="(1 - value) * circumference"
         transform="rotate(-90 120 120)"
       />
       <g :transform="'rotate(' + 360 * goal + ' 120 120)'">
@@ -23,9 +24,12 @@ defineProps<{ value: number; percent: (value: number) => string; text: Messages 
     </svg>
     <div class="dial-center absolute inset-0 flex flex-col items-center justify-center">
       <span>{{ text.accuracy }}</span>
-      <strong id="accuracy" :class="{ fraction: percent(value).length > 4 }">{{
-        percent(value)
-      }}</strong>
+      <strong
+        :key="percent(value)"
+        id="accuracy"
+        :class="{ fraction: percent(value).length > 4 }"
+        >{{ percent(value) }}</strong
+      >
       <div
         class="target flex items-center justify-center gap-1.5"
         :class="{ reached: value >= goal }"

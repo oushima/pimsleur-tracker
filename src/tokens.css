@@ -30,8 +30,8 @@
   --radius-card: 12px;
   --radius-key: 10px;
   --menu-shadow: rgb(15 31 89 / 20%);
-  --menu-duration: 280ms;
-  --menu-spring: linear(0, 0.13 8%, 0.5 20%, 0.8 32%, 0.965 44%, 1.03 55%, 1.016 74%, 1);
+  --dur-spring: 280ms;
+  --ease-spring: linear(0, 0.13 8%, 0.5 20%, 0.8 32%, 0.965 44%, 1.03 55%, 1.016 74%, 1);
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
