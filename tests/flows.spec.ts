@@ -524,3 +524,52 @@ test.describe('phone interaction', () => {
     await expect(page.locator('.counter')).toHaveText('29')
   })
 })
+
+test('volume keeps the percent sign with its value and the track on a separate row', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('checkbox', { name: 'Sound effects' }).check()
+  const slider = page.getByRole('slider')
+  const field = page.getByRole('spinbutton')
+  await expect(slider).toBeVisible()
+  await expect(field).toHaveValue('5')
+  await expect
+    .poll(
+      async () => {
+        const a = await slider.boundingBox()
+        const b = await field.boundingBox()
+        return a!.y >= b!.y + b!.height && a!.width >= 200
+      },
+      { timeout: 1000 },
+    )
+    .toBe(true)
+  await expect(field.locator('..')).toHaveText('%')
+  await field.fill('37')
+  await expect(slider).toHaveValue('37')
+  await slider.press('ArrowRight')
+  await expect(field).toHaveValue('38')
+  await slider.press('End')
+  await expect(field).toHaveValue('100')
+  await expect(slider).toHaveAttribute('aria-valuetext', '100%')
+  // Focus must stay inside the animated row, which clips overflow.
+  expect(
+    await slider.evaluate((el) => parseFloat(getComputedStyle(el).outlineOffset)),
+  ).toBeLessThan(0)
+  await slider.press('Shift+Tab')
+  await expect(field).toBeFocused()
+  await page.keyboard.type('42')
+  await expect(slider).toHaveValue('42')
+  await fit(page, 320, 680)
+  await capture(page, 'volume')
+  await slider.press('Home')
+  await expect(field).toHaveValue('0')
+  await field.fill('150')
+  await field.press('Tab')
+  await expect(field).toHaveValue('100')
+  await page.reload()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(slider).toHaveValue('100')
+})

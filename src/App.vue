@@ -123,9 +123,15 @@ function toggleKey(key: string) {
   if (index === -1) prefs.disabled.push(key)
   else prefs.disabled.splice(index, 1)
 }
+function selectVolume(event: FocusEvent) {
+  if (event.target instanceof HTMLInputElement) event.target.select()
+}
 function setVolume(e: Event) {
   const input = e.target as HTMLInputElement
-  const n = Math.max(0, Math.min(100, Math.round(Number(input.value) || 0)))
+  if (input.value === '' && e.type === 'input') return
+  const n = Number.isFinite(input.valueAsNumber)
+    ? Math.max(0, Math.min(100, Math.round(input.valueAsNumber)))
+    : prefs.volume
   prefs.volume = n
   input.value = String(n)
 }
@@ -306,24 +312,37 @@ onUnmounted(() => {
         /></label>
         <div class="reveal" :inert="!prefs.sound" :aria-hidden="!prefs.sound">
           <div>
-            <div class="setting volume gap-2">
-              <label for="volume">{{ text.volume }}</label>
-              <input
-                id="volume"
-                :value="prefs.volume"
-                type="range"
-                min="0"
-                max="100"
-                @input="setVolume"
-              />
-              <input
-                :value="prefs.volume"
-                :aria-label="text.volume"
-                type="number"
-                min="0"
-                max="100"
-                @change="setVolume"
-              />%
+            <div class="volume">
+              <div class="flex items-center justify-between">
+                <label for="volume">{{ text.volume }}</label>
+                <label class="volume-value">
+                  <input
+                    type="number"
+                    inputmode="numeric"
+                    min="0"
+                    max="100"
+                    :value="prefs.volume"
+                    :aria-label="text.volume"
+                    :aria-valuetext="fmt.percent(prefs.volume / 100)"
+                    :style="{ width: String(prefs.volume).length + 0.2 + 'ch' }"
+                    @input="setVolume"
+                    @change="setVolume"
+                    @focus="selectVolume"
+                  />
+                  <span aria-hidden="true">%</span>
+                </label>
+              </div>
+              <div class="volume-track" :style="{ '--level': prefs.volume / 100 }">
+                <input
+                  id="volume"
+                  type="range"
+                  min="0"
+                  max="100"
+                  :value="prefs.volume"
+                  :aria-valuetext="fmt.percent(prefs.volume / 100)"
+                  @input="setVolume"
+                />
+              </div>
             </div>
           </div>
         </div>
