@@ -4,11 +4,13 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { languages } from '../src/locale.ts'
 import { keys } from '../src/storage.ts'
 import { messages } from '../src/messages.ts'
+import { installAudioMeter } from './audioMeter.ts'
 
 const test = base.extend<{ quiet: void }>({
   quiet: [
     async ({ page }, use) => {
       const issues: string[] = []
+      await page.addInitScript(installAudioMeter)
       page.on('console', (message) => {
         if (['warning', 'error'].includes(message.type())) issues.push(message.text())
       })
@@ -572,4 +574,88 @@ test('volume keeps the percent sign with its value and the track on a separate r
   await page.reload()
   await page.getByRole('button', { name: 'Settings' }).click()
   await expect(slider).toHaveValue('100')
+})
+
+test.describe('sound output', () => {
+  test.use({ hasTouch: true, viewport: { width: 402, height: 760 } })
+  for (const cue of ['correct', 'missed']) {
+    test('the slider scales the rendered ' + cue + ' cue', async ({ page }) => {
+      await page.goto('./')
+      const settings = page.getByRole('button', { name: 'Settings' })
+      const control = page.getByRole('slider')
+      const score = page.locator('.score-key.' + cue)
+      const open = async () => {
+        await settings.tap()
+        await page.getByRole('checkbox', { name: 'Sound effects' }).check()
+      }
+      const close = async () => {
+        await page.getByRole('button', { name: 'Close', exact: true }).tap()
+        await expect(page.getByRole('dialog')).not.toBeVisible()
+      }
+      async function measure(level: number) {
+        await expect(control).toHaveValue(String(level))
+        await close()
+        await page.evaluate(() => {
+          window.cueOutput.peak = 0
+        })
+        await score.tap()
+        await expect
+          .poll(() => page.evaluate(() => window.cueOutput.peak), { timeout: 3500 })
+          .toBeGreaterThan(0)
+        await expect.poll(() => page.evaluate(() => window.cueOutput.state)).toBe('suspended')
+        return page.evaluate(() => window.cueOutput.peak)
+      }
+      await open()
+      const low = await measure(5)
+      await open()
+      // Tap the middle of the range without passing through mute.
+      await control.tap()
+      const half = await measure(50)
+      expect(await page.evaluate(() => window.cueOutput.connections)).toBe(1)
+      // The first cue after reload must also use the saved setting.
+      await page.reload()
+      await open()
+      const restored = await measure(50)
+      await open()
+      await control.press('End')
+      const full = await measure(100)
+      expect(low / full).toBeCloseTo(0.05, 2)
+      expect(half / full).toBeCloseTo(0.5, 2)
+      expect(restored / full).toBeCloseTo(0.5, 2)
+      await open()
+      await page.getByRole('spinbutton').fill('5')
+      const reduced = await measure(5)
+      expect(reduced / full).toBeCloseTo(0.05, 2)
+      await open()
+      await control.press('Home')
+      await close()
+      await page.reload()
+      await score.tap()
+      await expect(page.locator('.counter')).toHaveText('6')
+      expect(await page.evaluate(() => window.cueOutput.connections)).toBe(0)
+      await expect(page.getByRole('alert')).toHaveCount(0)
+    })
+  }
+})
+
+test('a failed audio start preserves scoring and lets the user retry', async ({ page }) => {
+  await page.addInitScript(() => {
+    const resume = AudioContext.prototype.resume
+    AudioContext.prototype.resume = function () {
+      AudioContext.prototype.resume = resume
+      return Promise.reject(new DOMException('Audio unavailable', 'NotAllowedError'))
+    }
+  })
+  await page.goto('./')
+  const sound = page.locator('.board-tool.sound')
+  if ((await sound.getAttribute('aria-pressed')) !== 'true') await sound.click()
+  await page.locator('.score-key.missed').click()
+  await expect(page.getByRole('alert')).toHaveText(messages['en-US'].audioError)
+  await expect(sound).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.locator('.counter')).toHaveText('1')
+  await sound.click()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await page.locator('.score-key.correct').click()
+  await expect.poll(() => page.evaluate(() => window.cueOutput.peak)).toBeGreaterThan(0)
+  await expect(page.locator('.counter')).toHaveText('2')
 })

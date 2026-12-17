@@ -13,10 +13,7 @@ import {
 } from './lesson.ts'
 import { keys, load } from './storage.ts'
 import { messages } from './messages.ts'
-// KEEP: Edge cancelled separate sound requests on reload. Both cues must work
-// after the page loads without another request (the offline sound test).
-import hit from '../assets/audio/positive-2.mp3?inline'
-import miss from '../assets/audio/negative-2.mp3?inline'
+import { createCuePlayer } from './cuePlayer.ts'
 
 export function useTracker() {
   const initial = load()
@@ -88,25 +85,33 @@ export function useTracker() {
   })
 
   const supportsVibration = typeof navigator.vibrate === 'function'
-  const sounds: Partial<Record<Mark, HTMLAudioElement>> = {}
+  const player = createCuePlayer()
+  function releaseAudio() {
+    if (document.hidden) player.close()
+  }
+  document.addEventListener('visibilitychange', releaseAudio)
+  onUnmounted(() => {
+    document.removeEventListener('visibilitychange', releaseAudio)
+    player.close()
+  })
+
   function feedback(mark: Mark) {
     if (prefs.vibration && supportsVibration)
       navigator.vibrate(mark === 'correct' ? [50, 30, 50] : [100, 50, 100])
     if (!prefs.sound || !prefs.volume) return
-    const audio = (sounds[mark] ??= new Audio(mark === 'correct' ? hit : miss))
-    audio.volume = prefs.volume / 100
-    audio.currentTime = 0
-    void audio.play().catch((error: unknown) => {
-      if (error instanceof DOMException && error.name === 'AbortError') return
+    void player.play(mark, prefs.volume).catch(() => {
       prefs.sound = false
       audioError.value = true
     })
   }
   watch(
-    () => prefs.sound,
-    (enabled) => {
+    () => [prefs.sound, prefs.volume] as const,
+    ([enabled, volume]) => {
       if (enabled) audioError.value = false
+      if (!enabled || volume === 0) player.close()
+      else player.setVolume(volume)
     },
+    { flush: 'sync' },
   )
   // KEEP: the original 500 ms per side protects a long tap without blocking
   // a correction on the opposite side. Guarded by the cooldown browser test.
