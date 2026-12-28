@@ -37,7 +37,7 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^6.0.3",
     "vite": "^8.4.4",
-    "vnu-jar": "^26.12.12",
+    "vnu-jar": "^26.12.22",
     "vue-tsc": "^3.4.2"
   },
   "allowScripts": {
